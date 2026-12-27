@@ -1,5 +1,10 @@
 import /init.recovery.microtrust.rc
 
+on init
+    mkdir /mnt/vendor/persist 0771 system system
+    mount ext4 /dev/block/platform/bootdevice/by-name/persist /mnt/vendor/persist rw
+    mount ext4 /dev/block/platform/bootdevice/by-name/md_udc /metadata rw
+
 on post-fs
     # Support A/B feature for emmc boot region
     wait /dev/block/mmcblk0boot0 2
@@ -10,23 +15,33 @@ on post-fs
     symlink /dev/block/mmcblk0boot0 /dev/block/by-name/preloader_a
     symlink /dev/block/mmcblk0boot1 /dev/block/by-name/preloader_b
 
-on init
-    #export LD_LIBRARY_PATH /system/lib64:/vendor/lib64:/vendor/lib64/hw:/system/lib64/hw
-    
-    # Create a more standard /dev/block layout for our scripts
-    #symlink /dev/block/platform/bootdevice /dev/block/bootdevice
-
-    mkdir /mnt/vendor/persist 0700 root root
-    mount ext4 /dev/block/platform/bootdevice/by-name/persist /mnt/vendor/persist
+    start vndservicemanager
+    start teei_daemon
 
 on fs
     setprop crypto.ready 1
-    #on property:ro.crypto.state=encrypted && property:ro.crypto.type=file
     install_keyring
 
- on boot
+on boot
     start health-hal-2-0
     start boot-hal-1-1
+
+service vndservicemanager /vendor/bin/vndservicemanager /dev/vndbinder
+    user root
+    group root
+    seclabel u:r:recovery:s0
+
+service teei_daemon /vendor/bin/teei_daemon
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
+
+service capi-2-0 /vendor/bin/hw/vendor.microtrust.hardware.capi@2.0-service
+    user root
+    group root
+    disabled
+    seclabel u:r:recovery:s0
 
 service keystore_auth /system/bin/keystore_auth
     oneshot
@@ -46,34 +61,33 @@ service gatekeeper-1-0 /vendor/bin/hw/android.hardware.gatekeeper@1.0-service
     user root
     group root
     disabled
-    oneshot
     seclabel u:r:recovery:s0
-        
+
 service keymaster-3-0 /vendor/bin/hw/android.hardware.keymaster@3.0-service
-    user root                     
+    user root
     group root drmrpc
     disabled
-    #oneshot
     seclabel u:r:recovery:s0
 
-#on property:crypto.ready=1
-    #start keymaster-3-0
-
 on property:hwservicemanager.ready=true
+    start capi-2-0
     start keymaster-3-0
     start gatekeeper-1-0
-    
+
 on property:ro.crypto.state=unsupported
+    stop capi-2-0
     stop teei_daemon
     stop keymaster-3-0
     stop gatekeeper-1-0
-    
+
 on property:ro.crypto.state=unencrypted
+    stop capi-2-0
     stop teei_daemon
     stop keymaster-3-0
     stop gatekeeper-1-0
-        
+
 on property:twrp.decrypt.done=true
+    stop capi-2-0
     stop teei_daemon
     stop keymaster-3-0
     stop gatekeeper-1-0
